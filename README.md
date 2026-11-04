@@ -14,9 +14,15 @@ and input, structured output, and a UI that shows live progress.
 | `fixtures/` | Saved emulator frames with known readings. Add one whenever detection misreads a screen. |
 | `publish.ps1` | Runs the tests, then builds both apps as single-file exes into `dist/`. |
 
+## Download / 下载
+
+**[KingshotPetController-Setup.exe (latest release)](https://github.com/matieh8/kingshot-pet-controller/releases/latest)**
+installs everything (app, controller, .NET runtime, Help page, Setup Guide). No .NET needed.
+Quick start below. / 下载上面的安装程序并运行即可，无需安装 .NET。快速上手见下文。
+
 ## Sharing with teammates / 分享给队友
 
-Build the installer and send the single file it produces:
+Build the installer and send the single file it produces (or send the release link above):
 
 ```powershell
 .\publish.ps1 -Installer      # -> dist\KingshotPetController-Setup.exe (about 130 MB, needs no .NET)
@@ -101,10 +107,13 @@ diagnostics folder, and exits without tapping anything. Use it to check detectio
 
 ## Version control
 
-Install Git (`winget install Git.Git`), then in this folder:
+Source lives at https://github.com/matieh8/kingshot-pet-controller. After a change:
 
 ```powershell
-git init
 git add .
-git commit -m "Kingshot Pet Controller v2"
+git commit -m "describe the change"
+git push
 ```
+
+To publish a new installer: `.\publish.ps1 -Installer`, then
+`gh release create vX.Y.Z "dist\KingshotPetController-Setup.exe" "dist\Setup Guide.html"`.
