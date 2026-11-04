@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kingshot Pet Controller — Setup Guide / 安装指南</title>
+<style>
+  :root { --bg: #0e111d; --card: #171b2d; --text: #e6eaf5; --muted: #9199b4; --accent: #75e0ff; --line: #262c44; --ok: #4ade80; --warn: #ffb46e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+  h1 { font-size: 26px; margin: 0; }
+  .lang { margin-left: auto; display: flex; gap: 6px; }
+  .lang button { background: var(--card); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font: inherit; cursor: pointer; }
+  .lang button.on { color: var(--accent); border-color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  section { background: var(--card); border-radius: 14px; padding: 20px 24px; margin: 14px 0; }
+  h2 { font-size: 18px; color: var(--accent); margin: 0 0 10px; }
+  ol, ul { margin: 8px 0 0 22px; padding: 0; }
+  li { margin: 6px 0; }
+  code { background: #0a0d17; border-radius: 6px; padding: 2px 6px; font-family: Consolas, monospace; font-size: 14px; }
+  .note { color: var(--muted); font-size: 14px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  [data-lang] { display: none; }
+  body.en [data-lang="en"], body.zh [data-lang="zh"] { display: block; }
+  span[data-lang], a[data-lang] { display: none; }
+  body.en span[data-lang="en"], body.zh span[data-lang="zh"] { display: inline; }
+</style>
+</head>
+<body class="en">
+<div class="wrap">
+<header>
+  <h1>Kingshot Pet Controller</h1>
+  <div class="lang"><button id="btn-en" class="on" onclick="setLang('en')">English</button><button id="btn-zh" onclick="setLang('zh')">中文</button></div>
+</header>
+
+<!-- ===================================================== English -->
+<div data-lang="en">
+<p class="sub">Step-by-step setup on a new PC. Follow the steps in order; each one takes a few minutes.</p>
+
+<section>
+<h2>1. Install an Android emulator</h2>
+<ol>
+  <li>Install <strong>MuMu Player</strong> (recommended) or <strong>LDPlayer</strong>. BlueStacks, Nox and MEmu also work.</li>
+  <li>Open the emulator's settings and set the display to a <strong>portrait 9:16</strong> size. Recommended: <strong>540 × 960</strong>, DPI 240. 720 × 1280 and 1080 × 1920 also work. Tablet, widescreen or tall-phone sizes (such as 1080 × 2340) do not.</li>
+  <li>Make sure ADB is enabled. MuMu: Settings &gt; Other &gt; ADB. LDPlayer: Settings &gt; Other &gt; "Enable ADB debugging" (open local connection).</li>
+  <li>Restart the emulator after changing the resolution.</li>
+</ol>
+</section>
+
+<section>
+<h2>2. Install Kingshot in the emulator</h2>
+<ol>
+  <li>Install Kingshot from the emulator's app store or from an APK, and sign in to your account.</li>
+  <li>Open the pet screen: <strong>Pets</strong> &gt; choose a pet &gt; <strong>Refine</strong> tab. You should see the six stat bars (Infantry Lethality, Infantry Health, Cavalry Lethality, Cavalry Health, Archer Lethality, Archer Health) and the Refine button.</li>
+  <li>Leave the game on this screen. The controller only works here.</li>
+</ol>
+</section>
+
+<section>
+<h2>3. Install the controller</h2>
+<ol>
+  <li>Run <code>KingshotPetController-Setup.exe</code>. If Windows shows a blue SmartScreen warning, click <em>More info</em> and then <em>Run anyway</em>; the app is not signed with a certificate.</li>
+  <li>It installs into your own user folder (no administrator rights) and creates shortcuts on the Desktop and in the Start Menu. Nothing else needs installing: the .NET runtime is included.</li>
+  <li>Say yes when it offers to start the app, or use the shortcut.</li>
+</ol>
+</section>
+
+<section>
+<h2>4. First start: connect to the emulator</h2>
+<ol>
+  <li>Start the emulator first, with Kingshot on the pet screen, then start the app.</li>
+  <li>On the first start the app looks for the emulator by itself and fills in the ADB path and device. The Run page log shows a line like <code>Detected MuMu Player: …adb.exe, device 127.0.0.1:16384</code>.</li>
+  <li>If it says no device is online, open <strong>Settings</strong> and press <strong>Detect emulator</strong> while the emulator is running.</li>
+  <li>Language: on a Chinese Windows the app starts in Chinese. Change it under <strong>Settings &gt; Language</strong>; the app restarts.</li>
+</ol>
+</section>
+
+<section>
+<h2>5. Check that the screen is read correctly</h2>
+<ol>
+  <li>Go to <strong>Diagnostics</strong> and press <strong>Probe screen</strong>. It takes one screenshot and presses nothing.</li>
+  <li>The log should list all six rows with a colour and a percentage, for example <code>Infantry Health: pixel Max, OCR 17.4%/17.4%</code>, and a stone count such as <code>Stones: 63,200</code>.</li>
+  <li class="ok">All six rows read and stones read: you are ready.</li>
+  <li class="warn">A row reads wrong, or OCR shows "n/a": check the emulator resolution (step 1) and that the pet screen is open (step 2). If the log says OCR is unavailable, add English under Windows Settings &gt; Time &amp; Language &gt; Language, including the optional OCR feature, then restart the app.</li>
+</ol>
+</section>
+
+<section>
+<h2>6. Set the plan</h2>
+<ol>
+  <li>On <strong>Plan</strong>, choose the mode. For a full roster use <strong>Auto chain + promote priority</strong>.</li>
+  <li>Set <strong>Pets in chain</strong> to the number of pets you want processed, counting from the pet currently shown.</li>
+  <li>Set <strong>Priority stops at</strong> (usually MAX) and <strong>Overall stops at</strong> (usually Orange).</li>
+  <li>Order the <strong>Priority</strong> list. Items 1–3 are phase 1, items 4–6 are phase 2.</li>
+  <li>Optional: a <strong>Stone floor</strong> to stop before stones run out. Press <strong>Save plan</strong>.</li>
+</ol>
+<table>
+  <tr><th>Mode</th><th>What it does</th></tr>
+  <tr><td>Priority mode</td><td>Current pet only. Six stats in priority order to the priority colour.</td></tr>
+  <tr><td>Auto chain</td><td>Every pet: overall colour first, then all six stats to the priority colour, then next pet.</td></tr>
+  <tr><td>Auto chain + promote priority</td><td>Phase 1: first three priority stats on every pet. Phase 2: back to pet 1, the other three on every pet.</td></tr>
+  <tr><td>Auto chain + promote 3 stats</td><td>Phase 1 only, for Infantry Health, Archer Lethality, Cavalry Lethality.</td></tr>
+</table>
+</section>
+
+<section>
+<h2>7. Run</h2>
+<ol>
+  <li>Put the game on <strong>pet 1</strong>, then press <strong>Start</strong> on the Run page.</li>
+  <li>Watch the first minute: the bars should update, "Stones left" should show a number, and the log should show attempts with Retry and Replace.</li>
+  <li><strong>Pause</strong> stops at a safe point. <strong>Stop after step</strong> finishes the current action and exits. Closing the window also stops everything.</li>
+  <li>Pets that are already done are skipped in seconds, so a run can be restarted at any time.</li>
+</ol>
+</section>
+
+<section>
+<h2>8. Optional: Telegram notifications</h2>
+<ol>
+  <li>In Telegram, talk to <code>@BotFather</code>, send <code>/newbot</code>, and copy the token it gives you.</li>
+  <li>Send any message to your new bot, then open <code>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code> in a browser and copy the <code>"id"</code> number under <code>"chat"</code>.</li>
+  <li>Enter both on the Settings page and press <strong>Test Telegram</strong>.</li>
+</ol>
+</section>
+
+<section>
+<h2>Troubleshooting</h2>
+<table>
+  <tr><th>Message</th><th>What to do</th></tr>
+  <tr><td>No online emulator device was found</td><td>Start the emulator, then Settings &gt; Detect emulator.</td></tr>
+  <tr><td>Emulator screen is … expects 9:16</td><td>Change the emulator display to 540 × 960 and restart it.</td></tr>
+  <tr><td>Result screen did not appear after Refine</td><td>The game is not on the pet refinement screen or a popup is open. Open the pet screen and start again.</td></tr>
+  <tr><td>OCR unavailable</td><td>Install the Windows English language pack with OCR, or turn OCR off on the Plan page (MAX is then judged from the bars alone).</td></tr>
+  <tr><td>Get More page detected; stopping safely</td><td>Stones ran out. Buy or earn stones, then start again.</td></tr>
+  <tr><td>Anything else</td><td>Diagnostics shows every frame the app could not read; History lists every run's log file. Send those when asking for help.</td></tr>
+</table>
+<p class="note">Uninstall: run <code>Uninstall.cmd</code> in the install folder (<code>%LocalAppData%\Programs\KingshotPetController</code>).</p>
+</section>
+</div>
+
+<!-- ===================================================== Chinese -->
+<div data-lang="zh">
+<p class="sub">在新电脑上的分步安装说明。请按顺序操作，每一步只需几分钟。</p>
+
+<section>
+<h2>1. 安装安卓模拟器</h2>
+<ol>
+  <li>安装 <strong>MuMu 模拟器</strong>（推荐）或<strong>雷电模拟器</strong>。BlueStacks、夜神、逍遥也可以。</li>
+  <li>打开模拟器设置，把分辨率设为<strong>竖屏 9:16</strong>。推荐 <strong>540 × 960</strong>，DPI 240。720 × 1280 和 1080 × 1920 也可以。平板、宽屏或全面屏尺寸（如 1080 × 2340）不行。</li>
+  <li>确认 ADB 已开启。MuMu：设置 &gt; 其他 &gt; ADB。雷电：设置 &gt; 其他 &gt; “开启 ADB 调试”（开放本地连接）。</li>
+  <li>修改分辨率后重启模拟器。</li>
+</ol>
+</section>
+
+<section>
+<h2>2. 在模拟器中安装 Kingshot</h2>
+<ol>
+  <li>通过模拟器的应用商店或 APK 安装 Kingshot，并登录账号。</li>
+  <li>打开宠物界面：<strong>宠物</strong> &gt; 选择一只宠物 &gt; <strong>精炼</strong>标签。应能看到六条属性条（步兵杀伤力、步兵生命值、骑兵杀伤力、骑兵生命值、弓兵杀伤力、弓兵生命值）和“精炼”按钮。</li>
+  <li>让游戏停在这个界面。程序只在此界面工作。</li>
+</ol>
+</section>
+
+<section>
+<h2>3. 安装控制器</h2>
+<ol>
+  <li>运行 <code>KingshotPetController-Setup.exe</code>。如果 Windows 弹出蓝色 SmartScreen 警告，点击“更多信息”，再点击“仍要运行”；程序没有数字签名证书。</li>
+  <li>程序安装到当前用户目录（无需管理员权限），并在桌面和开始菜单创建快捷方式。无需安装其他东西：.NET 运行库已包含在内。</li>
+  <li>安装结束时选择启动程序，或使用快捷方式启动。</li>
+</ol>
+</section>
+
+<section>
+<h2>4. 首次启动：连接模拟器</h2>
+<ol>
+  <li>先启动模拟器并打开 Kingshot 的宠物界面，再启动本程序。</li>
+  <li>首次启动时程序会自动查找模拟器并填写 ADB 路径和设备。运行页的日志会显示类似 <code>已检测到 MuMu Player：…adb.exe，设备 127.0.0.1:16384</code> 的信息。</li>
+  <li>如果提示没有在线设备，请在模拟器运行时打开<strong>设置</strong>页并点击<strong>检测模拟器</strong>。</li>
+  <li>语言：中文 Windows 上程序默认显示中文。可在<strong>设置 &gt; 语言</strong>切换，程序会重新启动。</li>
+</ol>
+</section>
+
+<section>
+<h2>5. 检查屏幕识别是否正确</h2>
+<ol>
+  <li>进入<strong>诊断</strong>页，点击<strong>探测屏幕</strong>。它只截取一张画面，不会点击任何东西。</li>
+  <li>日志应列出全部六行，每行有颜色和百分比，例如 <code>Infantry Health: pixel Max, OCR 17.4%/17.4%</code>，以及精炼石数量，例如 <code>Stones: 63,200</code>。</li>
+  <li class="ok">六行都能读取且精炼石数量正确：可以开始了。</li>
+  <li class="warn">某行读取错误或 OCR 显示 “n/a”：检查模拟器分辨率（第 1 步）和是否在宠物界面（第 2 步）。如果日志提示 OCR 不可用，请在 Windows 设置 &gt; 时间和语言 &gt; 语言 中添加英语并勾选可选的 OCR 功能，然后重启程序。</li>
+</ol>
+</section>
+
+<section>
+<h2>6. 设置计划</h2>
+<ol>
+  <li>在<strong>计划</strong>页选择模式。整队宠物请使用<strong>自动链 + 优先提升</strong>。</li>
+  <li>把<strong>宠物数量</strong>设为要处理的宠物数，从当前显示的宠物开始计数。</li>
+  <li>设置<strong>优先属性目标</strong>（通常为满级）和<strong>总体目标</strong>（通常为橙）。</li>
+  <li>调整<strong>优先顺序</strong>列表。第 1–3 项为阶段 1，第 4–6 项为阶段 2。</li>
+  <li>可选：设置<strong>精炼石下限</strong>，在精炼石用完前停止。点击<strong>保存计划</strong>。</li>
+</ol>
+<table>
+  <tr><th>模式</th><th>作用</th></tr>
+  <tr><td>优先模式</td><td>只处理当前宠物。按优先顺序把六项属性精炼到优先目标颜色。</td></tr>
+  <tr><td>自动链</td><td>每只宠物：先达到总体目标颜色，再把六项属性精炼到优先目标颜色，然后下一只。</td></tr>
+  <tr><td>自动链 + 优先提升</td><td>阶段 1：每只宠物的前三项优先属性。阶段 2：回到第 1 只，每只宠物的其余三项。</td></tr>
+  <tr><td>自动链 + 提升 3 项属性</td><td>只做阶段 1，针对步兵生命值、弓兵杀伤力、骑兵杀伤力。</td></tr>
+</table>
+</section>
+
+<section>
+<h2>7. 运行</h2>
+<ol>
+  <li>把游戏停在<strong>第 1 只宠物</strong>，然后在运行页点击<strong>开始</strong>。</li>
+  <li>观察第一分钟：属性条应该在更新，“剩余精炼石”应显示数字，日志应显示带“重试”和“替换”的尝试记录。</li>
+  <li><strong>暂停</strong>会在安全点停下。<strong>完成当前步骤后停止</strong>会做完当前操作再退出。关闭窗口也会停止一切。</li>
+  <li>已完成的宠物会在几秒内被跳过，所以随时可以重新开始运行。</li>
+</ol>
+</section>
+
+<section>
+<h2>8. 可选：Telegram 通知</h2>
+<ol>
+  <li>在 Telegram 中找到 <code>@BotFather</code>，发送 <code>/newbot</code>，复制它给出的令牌。</li>
+  <li>给新建的机器人发送任意消息，然后在浏览器打开 <code>https://api.telegram.org/bot&lt;令牌&gt;/getUpdates</code>，复制 <code>"chat"</code> 下的 <code>"id"</code> 数字。</li>
+  <li>在设置页填写两项，点击<strong>测试 Telegram</strong>。</li>
+</ol>
+</section>
+
+<section>
+<h2>常见问题</h2>
+<table>
+  <tr><th>提示</th><th>处理方法</th></tr>
+  <tr><td>No online emulator device was found</td><td>启动模拟器，然后 设置 &gt; 检测模拟器。</td></tr>
+  <tr><td>Emulator screen is … expects 9:16</td><td>把模拟器分辨率改为 540 × 960 并重启模拟器。</td></tr>
+  <tr><td>Result screen did not appear after Refine</td><td>游戏不在宠物精炼界面，或有弹窗。打开宠物界面后重新开始。</td></tr>
+  <tr><td>OCR unavailable</td><td>安装带 OCR 的 Windows 英语语言包，或在计划页关闭 OCR（此时仅凭属性条判断满级）。</td></tr>
+  <tr><td>Get More page detected; stopping safely</td><td>精炼石已用完。补充精炼石后重新开始。</td></tr>
+  <tr><td>其他问题</td><td>诊断页保存了程序无法识别的画面；历史页列出每次运行的日志文件。求助时请一并提供。</td></tr>
+</table>
+<p class="note">卸载：运行安装目录中的 <code>Uninstall.cmd</code>（<code>%LocalAppData%\Programs\KingshotPetController</code>）。</p>
+</section>
+</div>
+</div>
+<script>
+  function setLang(l) {
+    document.body.className = l;
+    document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'en';
+    document.getElementById('btn-en').className = l === 'en' ? 'on' : '';
+    document.getElementById('btn-zh').className = l === 'zh' ? 'on' : '';
+    try { localStorage.setItem('kpc-guide-lang', l); } catch (e) {}
+  }
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem('kpc-guide-lang'); } catch (e) {}
+    var q = new URLSearchParams(location.search).get('lang');
+    setLang(q || saved || ((navigator.language || '').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'));
+  })();
+</script>
+</body>
+</html>
