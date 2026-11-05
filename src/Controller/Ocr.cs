@@ -18,7 +18,7 @@ public sealed class OcrReader
 {
     // The engine renders the small "%" glyph as "0/0" ("58%/58%" -> "580/0/580/0"), so accept both.
     static readonly Regex Percent = new(@"(\d+(?:[.,]\d+)?)(?:%|0/0|º|°)?\s*/\s*(\d+(?:[.,]\d+)?)(?:%|0/0|º|°)", RegexOptions.Compiled);
-    static readonly Regex Stones = new(@"(\d+(?:[.,]\d+)?)\s*([KkMm]?)\s*/", RegexOptions.Compiled);
+    static readonly Regex Stones = new(@"(\d+(?:[.,]\d+)*)\s*([KkMm]?)\s*/", RegexOptions.Compiled);
     static readonly int[] Scales = { 3, 2, 4 };
 
     readonly OcrEngine? engine;
@@ -83,21 +83,61 @@ public sealed class OcrReader
         {
             var text = Read(frame, region, scale);
             if (string.IsNullOrWhiteSpace(text)) continue;
-            var compact = text.Replace(" ", "");
-            var match = Stones.Match(compact);
-            if (!match.Success || !TryParseNumber(match.Groups[1].Value, out var value)) continue;
-            var suffix = match.Groups[2].Value.ToUpperInvariant();
-            var multiplier = suffix switch { "K" => 1000, "M" => 1_000_000, _ => 1 };
-            var candidates = new List<double> { value * multiplier };
-            var hasDecimal = match.Groups[1].Value.Contains('.') || match.Groups[1].Value.Contains(',');
-            if (!hasDecimal && suffix.Length > 0 && value >= 100)
-                candidates.Add(value / 10 * multiplier); // "635K" -> 63.5K
-            var best = previous is null
-                ? candidates[0]
-                : candidates.OrderBy(candidate => Math.Abs(candidate - previous.Value)).First();
-            return (int)Math.Round(best);
+            var parsed = ParseStoneText(text, previous);
+            if (parsed is not null) return parsed;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Turns the counter text into a stone count. Two formats exist: abbreviated with a decimal
+    /// ("64.6K/1", "1.2M/1") at 10,000 and above, and the plain number with a thousands separator
+    /// ("9,656/1") below that. Without a K/M suffix a separator followed by three digits is a
+    /// thousands separator, never a decimal point.
+    /// </summary>
+    public static int? ParseStoneText(string text, int? previous = null)
+    {
+        var compact = text.Replace(" ", "");
+        var match = Stones.Match(compact);
+        if (!match.Success) return null;
+        var digits = match.Groups[1].Value;
+        var suffix = match.Groups[2].Value.ToUpperInvariant();
+        var candidates = new List<double>();
+
+        if (suffix.Length == 0)
+        {
+            var parts = digits.Split('.', ',');
+            if (parts.Length == 1)
+            {
+                if (!TryParseNumber(digits, out var plain)) return null;
+                candidates.Add(plain); // "656" or "9656" (separator missed)
+            }
+            else if (parts.Skip(1).All(part => part.Length == 3))
+            {
+                if (!double.TryParse(string.Concat(parts), NumberStyles.None, CultureInfo.InvariantCulture, out var grouped)) return null;
+                candidates.Add(grouped); // "9,656" -> 9656
+            }
+            else
+            {
+                // "10.0" with the K missed by the engine; the abbreviated format is the only one with a decimal.
+                if (parts.Length != 2 || !TryParseNumber(digits, out var abbreviated)) return null;
+                candidates.Add(abbreviated * 1000);
+            }
+        }
+        else
+        {
+            if (digits.Count(c => c is '.' or ',') > 1 || !TryParseNumber(digits, out var value)) return null;
+            var multiplier = suffix == "K" ? 1000 : 1_000_000;
+            candidates.Add(value * multiplier);
+            var hasDecimal = digits.Contains('.') || digits.Contains(',');
+            if (!hasDecimal && value >= 100)
+                candidates.Add(value / 10 * multiplier); // "635K" -> 63.5K
+        }
+
+        var best = previous is null
+            ? candidates[0]
+            : candidates.OrderBy(candidate => Math.Abs(candidate - previous.Value)).First();
+        return (int)Math.Round(best);
     }
 
     static bool TryParseNumber(string text, out double value) =>

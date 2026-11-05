@@ -21,7 +21,14 @@ Write-Host "Running detection tests..." -ForegroundColor Cyan
 dotnet test (Join-Path $root "tests\Detection.Tests\Detection.Tests.csproj") -c Release --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "Tests failed; not publishing." }
 
-if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
+if (Test-Path $Output) {
+    # A running app locks its exes; check before deleting anything so the folder is never half-wiped.
+    foreach ($exe in Get-ChildItem $Output -Filter "*.exe") {
+        try { $stream = [System.IO.File]::Open($exe.FullName, 'Open', 'ReadWrite', 'None'); $stream.Close() }
+        catch { throw "$($exe.Name) in $Output is in use (is the app running from there?). Close it, or pass -Output <another folder>." }
+    }
+    Remove-Item $Output -Recurse -Force
+}
 New-Item -ItemType Directory -Force $Output | Out-Null
 
 foreach ($project in @("src\Controller\Controller.csproj", "src\Ui\Ui.csproj")) {

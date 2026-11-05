@@ -100,6 +100,34 @@ public class DetectionTests
         Assert.InRange(stones!.Value, 64_000, 65_000);
     }
 
+    // Below 10,000 the game drops "10.0K/1" for the plain number "9,656/1"; the comma is a thousands
+    // separator and was once parsed as a decimal point (9.656 -> "10 stones left").
+    [Theory]
+    [InlineData("9,656/1", 9656)]
+    [InlineData("9.656/1", 9656)]
+    [InlineData("9 ,656 / 1", 9656)]
+    [InlineData("9656/1", 9656)]
+    [InlineData("1,005/1", 1005)]
+    [InlineData("656/1", 656)]
+    [InlineData("7/1", 7)]
+    [InlineData("0/1", 0)]
+    [InlineData("10.0K/1", 10000)]
+    [InlineData("64.6K/1", 64600)]
+    [InlineData("64,6K/1", 64600)]
+    [InlineData("1.2M/1", 1200000)]
+    [InlineData("10.0/1", 10000)]
+    public void Stone_counter_text_is_parsed_in_both_formats(string text, int expected)
+    {
+        Assert.Equal(expected, OcrReader.ParseStoneText(text));
+    }
+
+    [Fact]
+    public void Stone_counter_uses_the_previous_reading_for_a_dropped_decimal()
+    {
+        Assert.Equal(63500, OcrReader.ParseStoneText("635K/1", 63600));
+        Assert.Equal(9656, OcrReader.ParseStoneText("9,656/1", 10000));
+    }
+
     // Live probe, 2026-11-03: a 17.4% cap pet (the case behind the original false "Max" report) on the
     // result screen. Infantry Health and Archer Lethality are 17.4%/17.4%; the rest are 13.4-14.1%.
     const string Pet174 = "pet-17-4-two-max-result-screen.png";
