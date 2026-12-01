@@ -81,7 +81,7 @@ Logs and diagnostic frames go to `%LocalAppData%\KingshotPetController\logs` and
   to publish if they fail.
 - **OCR confirmation.** Windows' built-in OCR reads "17.04%/17.4%" to confirm MAX exactly and reads
   the stone counter. Turn it off in the UI if the language pack is missing.
-- **Stone floor.** Stop safely when the stone count drops below a number you choose.
+- **Stone floor.** Stop safely when the stone count reaches a number you choose.
 - **Graceful stop.** Stop finishes the current step before exiting; the UI kills the process only if
   it does not exit within 12 seconds.
 - **Structured events.** The controller emits one JSON object per line (`--json`); the UI parses
@@ -90,11 +90,43 @@ Logs and diagnostic frames go to `%LocalAppData%\KingshotPetController\logs` and
   environment variable instead of the command line.
 - **Single-file publish**, and a solution with three projects instead of one long file.
 
+## Capture speed and stone accounting (December 2026)
+
+Measured on MuMu Player at 540 x 960, and checked against the on-screen stone counter on live runs.
+
+- **Screenshots over the adb server socket.** Frames are requested straight from the adb server on
+  `127.0.0.1:5037` (`ANDROID_ADB_SERVER_PORT` is honoured) instead of starting `adb.exe` for every
+  capture. A warm capture went from about 112 ms to about 89 ms; the rest is the emulator's own
+  `screencap` (about 49 ms) and moving 2 MB out of it. If the socket fails three times while the
+  old path works, the run falls back to `adb.exe` and logs a warning.
+- **No second frame copy.** The raw screenshot is converted to BGRA in place.
+- **Cropped OCR.** Only the text region (plus a small margin for the scaling filter) is turned into
+  a bitmap, not the whole frame.
+- **Retries are really verified.** The result screen never holds still (the pet moves, MAX bars
+  shimmer), so comparing a large area "before and after" always reported a change and a Retry the
+  game ignored was still counted. The check now compares only the per-row change figures and the
+  overall power change, waits for a roll to finish drawing before reading it, and taps Retry again
+  when the same roll is still showing (`Retry tap was not registered` in the log).
+- **Stones are counted where they are spent.** One stone per Refine from the pet screen and one per
+  confirmed Retry. Replace keeps the roll already paid for and is not counted. On a 45-stone test
+  run the count matched the counter exactly (drift 0); before, it ran about 25–30% high.
+- **The stone floor stops on the floor.** The counter is read every 20 attempts when far from the
+  floor, more often as it gets close, and on every attempt next to it; the run stops when the
+  counter reaches the floor rather than after it has dropped below. Above 10,000 the game shows
+  the counter in hundreds, so the floor is only that precise there.
+- **Pace.** `Max stones / hour` is unchanged (default 4,200). The faster capture is used for
+  the extra verification inside each roll, not for more rolls per hour.
+
+Known and not changed: a pet found with a result screen left open from an earlier run is cleared by
+rolling again, which costs a stone; and a run that stops mid-roll leaves that screen open.
+
 ## Probe
 
 The **Probe screen** button (or `KingshotPetController.exe --probe`) captures one frame, prints what
 the pixel detector and OCR see for every row plus the stone count, saves the frame to the
 diagnostics folder, and exits without tapping anything. Use it to check detection before a run.
+It also times 20 warm captures and says which path they used (`adb server socket` or
+`adb.exe process`), which is the quickest way to compare capture speed between builds or emulators.
 
 ## Modes
 

@@ -163,6 +163,39 @@ public static class Detector
         return left >= 25 && right >= 25;
     }
 
+    /// <summary>
+    /// How many pixels differ between two result screens in the places that only change with a new
+    /// roll: the per-row change figures ("+0.02%") and the overall power change. Everything else on
+    /// the result screen moves on its own (the pet breathes, MAX bars shimmer, bar ends sparkle), so a
+    /// plain region comparison never matches even when nothing happened. Measured on live captures:
+    /// 0 for the same roll, 500+ for two different rolls.
+    /// </summary>
+    public static int RollDifference(Frame a, Frame b)
+    {
+        if (a.Width != b.Width || a.Height != b.Height) return int.MaxValue;
+        var differing = 0;
+        void Box(int x0, int y0, int x1, int y1)
+        {
+            for (var y = y0; y < y1; y++)
+            for (var x = x0; x < x1; x++)
+            {
+                var p = a.Pixel(x, y);
+                var q = b.Pixel(x, y);
+                if (Math.Abs(p.R - q.R) > 24 || Math.Abs(p.G - q.G) > 24 || Math.Abs(p.B - q.B) > 24) differing++;
+            }
+        }
+        for (var row = 0; row < 6; row++)
+        {
+            var y = RowCenterY(row);
+            Box(392, y - 17, 470, y - 5);
+        }
+        Box(300, 280, 372, 298);
+        return differing;
+    }
+
+    /// <summary>True when both frames show the same roll result (see <see cref="RollDifference"/>).</summary>
+    public static bool SameRoll(Frame a, Frame b) => RollDifference(a, b) <= 40;
+
     public static string Describe(Level[] levels) => string.Join(" | ", levels.Select((level, row) => $"{row + 1}:{level}"));
 }
 

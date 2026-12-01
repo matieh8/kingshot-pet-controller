@@ -264,18 +264,39 @@ public sealed class Runner
         var sign = DetectOverallWithRetries(ref frame);
         if (sign == Sign.Positive)
         {
-            ConsumeStone("Replace");
+            TapReplace();
             return AcceptReplacement();
         }
         return RetryAndVerify(frame, sign) ?? Capture();
     }
 
-    void ConsumeStone(string action)
+    /// <summary>
+    /// Records one stone as spent. A stone goes on every roll: a Refine from the pet screen and every
+    /// Retry that the game actually took. Replace only keeps the roll already paid for, so it is free.
+    /// </summary>
+    void CountStone(string action)
     {
         tapsTotal++;
         log.Stone(action);
-        Tap(action == "Retry" ? Taps.Retry : Taps.Replace);
     }
+
+    void TapReplace()
+    {
+        log.Info("  Replace: keeping this roll.");
+        Tap(Taps.Replace);
+    }
+
+    /// <summary>
+    /// True when a Refine tap from this frame starts a new roll (and so costs a stone). On the result
+    /// screen the Refine position falls between Retry and Replace and does nothing.
+    /// </summary>
+    bool IsFreshRefine(Frame current) => !ReferenceEquals(current, retryFrame) && !Detector.HasResultButtons(current);
+
+    /// <summary>The frame a verified Retry returned. It can be mid-transition with the buttons hidden, yet a roll is open.</summary>
+    Frame? retryFrame;
+
+    /// <summary>The last result frame known to be fully drawn; a retry from it needs no second settle.</summary>
+    Frame? settledResult;
 
     DateTime lastAttemptUtc;
 
@@ -290,19 +311,51 @@ public sealed class Runner
     }
 
     /// <summary>
-    /// Waits for the result screen after Refine. No settle wait: the sign arrows are readable as soon
-    /// as the buttons are, and a tap swallowed by the fade-in is caught by RetryAndVerify instead.
+    /// Waits for the result screen after Refine, then for the roll to finish drawing. The buttons show
+    /// before the change figures have faded in; a frame from that moment is no baseline for telling
+    /// whether a later Retry registered, and a tap sent during the fade-in is dropped by the game.
     /// </summary>
-    Frame? WaitForResultScreen() => WaitFor(Detector.HasResultButtons, 4000, 40);
+    Frame? WaitForResultScreen()
+    {
+        var result = WaitFor(Detector.HasResultButtons, 4000, 40);
+        return result is null ? null : SettleResult(result);
+    }
+
+    /// <summary>
+    /// Captures until two consecutive frames show the same roll (bounded), and returns the last one.
+    /// Returns a frame without result buttons as soon as one turns up: the screen moved on.
+    /// </summary>
+    Frame SettleResult(Frame frame)
+    {
+        if (ReferenceEquals(frame, settledResult)) return frame;
+        var deadline = DateTime.UtcNow.AddMilliseconds(900);
+        while (DateTime.UtcNow < deadline)
+        {
+            var next = Capture();
+            if (!Detector.HasResultButtons(next)) return next;
+            var same = Detector.SameRoll(next, frame);
+            frame = next;
+            if (same)
+            {
+                settledResult = frame;
+                return frame;
+            }
+        }
+        return frame;
+    }
 
     /// <summary>
     /// Taps Retry and only counts the stone once the result screen actually shows a new roll. A tap
     /// sent while the screen is still fading in is dropped by the game; without this check the same
     /// roll is re-read, counted as another attempt, and the tap count races ahead of the real spend.
-    /// Returns the new frame, or null when the warning dialog took over and a Replace was done instead.
+    /// Returns the new frame, or null when the warning dialog took over and a Replace was done
+    /// instead, or when there was no result screen to retry.
     /// </summary>
     Frame? RetryAndVerify(Frame before, Sign sign)
     {
+        // The comparison below needs a finished frame of the current roll as its baseline.
+        before = SettleResult(before);
+        if (!Detector.HasResultButtons(before)) return null;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             Tap(Taps.Retry);
@@ -316,14 +369,14 @@ public sealed class Runner
                     if (sign != Sign.Negative) { ConfirmDialog(); continue; }
                     Tap(Taps.DialogCancel);
                     WaitFor(f => !Detector.HasRefinementDialog(f), 1500);
-                    ConsumeStone("Replace");
+                    TapReplace();
                     AcceptReplacement();
                     return null;
                 }
-                if (!Detector.HasResultButtons(frame) || !frame.SameRegion(before, 250, 240, 535, 700))
+                if (!Detector.HasResultButtons(frame) || !Detector.SameRoll(frame, before))
                 {
-                    tapsTotal++;
-                    log.Stone("Retry");
+                    CountStone("Retry");
+                    retryFrame = frame;
                     return frame;
                 }
                 Thread.Sleep(30);
@@ -342,10 +395,10 @@ public sealed class Runner
     void ReadStones(Frame frame, bool force = false)
     {
         if (ocr is null) return;
-        if (!force && attemptsSinceStoneCheck < 20) return;
-        attemptsSinceStoneCheck = 0;
+        if (!force && attemptsSinceStoneCheck < StoneCheckInterval(stonesLast, options.MinStones)) return;
         var reading = ocr.ReadStoneCount(frame, stonesLast);
-        if (reading is null) return;
+        if (reading is null) return; // unreadable frame: try again on the next attempt rather than a full interval later
+        attemptsSinceStoneCheck = 0;
         if (stonesLast is not null && Math.Abs(reading.Value - stonesLast.Value) > stonesLast.Value * 0.2)
         {
             if (stonesPending == reading) { stonesPending = null; }
@@ -354,8 +407,8 @@ public sealed class Runner
         stonesPending = null;
         if (stonesAtStart is null) { stonesAtStart = reading; tapsAtAnchor = tapsTotal; }
         stonesLast = reading;
-        // The counter shows hundreds, so "used" is the counter delta plus the taps since the last
-        // hundred rolled over; drift compares taps since the anchor with that delta.
+        // "Used" is the stones counted from verified rolls; drift compares that count with the drop on
+        // the counter. Above 10,000 the counter only shows hundreds, so small drift there is rounding.
         var counterDelta = stonesAtStart.Value - reading.Value;
         var tapsSinceAnchor = tapsTotal - tapsAtAnchor;
         var drift = tapsSinceAnchor - counterDelta;
@@ -363,12 +416,25 @@ public sealed class Runner
         log.Stones(reading.Value, used, tapsTotal, drift);
         if (Math.Abs(drift) > 150)
             log.Warn($"Tap count ({tapsTotal}) and stone counter ({used:N0} used) disagree by {drift:+#;-#;0}; some taps may have been dropped or missed.");
-        if (options.MinStones > 0 && reading.Value < options.MinStones)
+        if (options.MinStones > 0 && reading.Value <= options.MinStones)
         {
-            log.Warn($"Stone count {reading.Value:N0} is below the floor of {options.MinStones:N0}; stopping safely.");
-            telegram.Send($"Kingshot stopped: {reading.Value:N0} stones left, below your floor of {options.MinStones:N0}.");
+            log.Warn($"Stone count {reading.Value:N0} has reached the floor of {options.MinStones:N0}; stopping safely.");
+            telegram.Send($"Kingshot stopped: {reading.Value:N0} stones left, at your floor of {options.MinStones:N0}.");
             outOfStones = true;
         }
+    }
+
+    /// <summary>
+    /// How many attempts may pass between reads of the stone counter. Reading costs an OCR pass, so
+    /// far from the floor it happens every 20 attempts. An attempt spends at most one stone, so
+    /// checking after half the remaining margin cannot run past the floor; close to it every attempt
+    /// is checked. (Above 10,000 the counter is shown in hundreds, which limits the precision there.)
+    /// </summary>
+    public static int StoneCheckInterval(int? lastReading, int floor)
+    {
+        const int Relaxed = 20;
+        if (floor <= 0 || lastReading is null) return Relaxed;
+        return Math.Clamp((lastReading.Value - floor) / 2, 1, Relaxed);
     }
 
     /// <summary>True when the run must stop: the Get More popup is up or the stone floor was crossed.</summary>
@@ -452,6 +518,7 @@ public sealed class Runner
 
             attemptsSinceStoneCheck++;
             Pace();
+            var fresh = IsFreshRefine(current);
             Tap(Taps.Refine);
             var result = WaitForResultScreen();
             if (result is null)
@@ -461,10 +528,11 @@ public sealed class Runner
                 current = null;
                 continue;
             }
+            if (fresh) CountStone("Refine");
             var sign = DetectOverallWithRetries(ref result);
             if (sign == Sign.Positive)
             {
-                ConsumeStone("Replace");
+                TapReplace();
                 current = AcceptReplacement(levels);
             }
             else if (sign == Sign.Negative)
@@ -575,6 +643,7 @@ public sealed class Runner
             attemptsSinceStoneCheck++;
             attemptsByStat[target.Name] = attemptsByStat.GetValueOrDefault(target.Name) + 1;
             Pace();
+            var fresh = IsFreshRefine(current);
             Tap(Taps.Refine);
             var result = WaitForResultScreen();
             if (result is null)
@@ -584,6 +653,7 @@ public sealed class Runner
                 current = null;
                 continue;
             }
+            if (fresh) CountStone("Refine");
 
             var sign = Detector.DetectResultSign(result, target.Row);
             var overall = Detector.DetectOverallSign(result);
@@ -600,7 +670,7 @@ public sealed class Runner
 
             if (sign == Sign.Positive || (sign == Sign.Unknown && overall == Sign.Positive))
             {
-                ConsumeStone("Replace");
+                TapReplace();
                 var accepted = AcceptReplacement(levels);
                 var acceptedLevels = Levels(accepted, target.Row);
                 EmitLevels(Stats.All, acceptedLevels);
