@@ -38,7 +38,8 @@ var stdin = new Thread(() =>
         string? line;
         while ((line = Console.In.ReadLine()) is not null)
         {
-            var command = line.Trim().ToLowerInvariant();
+            // Some launchers put a byte-order mark in front of the first line they write; ignore it.
+            var command = line.Trim().Trim('﻿').Trim().ToLowerInvariant();
             if (command == "stop")
             {
                 runner.RequestPause(false);
@@ -105,6 +106,16 @@ try
         var frame = adb.Capture();
         var captureMs = (DateTime.UtcNow - started).TotalMilliseconds;
         log.Info($"Probe: captured {frame.Width}x{frame.Height} in {captureMs:0} ms.");
+        // The first capture pays for start-up; time a warm batch so capture speed can be compared between builds.
+        var timings = new List<double>();
+        for (var sample = 0; sample < 20; sample++)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            adb.Capture();
+            timings.Add(watch.Elapsed.TotalMilliseconds);
+        }
+        timings.Sort();
+        log.Info($"Probe: 20 warm captures, median {timings[10]:0} ms, fastest {timings[0]:0} ms, slowest {timings[^1]:0} ms ({adb.CaptureTransport}).");
         var levels = Detector.DetectLevels(frame);
         log.Levels(Stats.All, levels);
         for (var row = 0; row < 6; row++)

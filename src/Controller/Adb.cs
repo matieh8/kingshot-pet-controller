@@ -5,7 +5,8 @@ namespace Kingshot.Controller;
 
 /// <summary>
 /// Thin ADB client tuned for speed: the device is verified once and only re-verified after a
-/// failure, screenshots use the raw (uncompressed) screencap format, and taps go through one
+/// failure, screenshots use the raw (uncompressed) screencap format fetched straight from the adb
+/// server's socket (an adb.exe process per capture is only the fallback), and taps go through one
 /// long-lived "adb shell" session instead of a new process per tap.
 /// </summary>
 public sealed class AdbClient : IDisposable
@@ -19,6 +20,9 @@ public sealed class AdbClient : IDisposable
     readonly object shellLock = new();
     bool deviceVerified;
     bool rawCaptureSupported = true;
+    bool socketCaptureSupported = true;
+    int socketFailures;
+    int lastRawLength;
 
     public string Device { get; private set; }
     public DateTime LastRestartUtc { get; private set; } = DateTime.UtcNow;
@@ -27,6 +31,9 @@ public sealed class AdbClient : IDisposable
     /// <summary>Real screen size, learned from the first capture; taps are scaled from 540x960 to it.</summary>
     public int DeviceWidth { get; private set; }
     public int DeviceHeight { get; private set; }
+
+    /// <summary>How the last screenshot travelled; shown by the probe.</summary>
+    public string CaptureTransport { get; private set; } = "adb.exe process";
 
     public AdbClient(string adbPath, string device, Log log)
     {
@@ -134,6 +141,8 @@ public sealed class AdbClient : IDisposable
         CloseShell();
         Run("kill-server");
         Run("start-server");
+        socketCaptureSupported = true;
+        socketFailures = 0;
         if (Device.Contains(':')) Run($"connect {Device}");
         else if (adbPath.Contains("MuMuPlayer", StringComparison.OrdinalIgnoreCase)) Run("connect 127.0.0.1:16384");
         for (var attempt = 0; attempt < 30; attempt++)
@@ -216,8 +225,30 @@ public sealed class AdbClient : IDisposable
 
     Frame? CaptureRaw()
     {
+        if (socketCaptureSupported)
+        {
+            var viaSocket = AdbSocket.Screencap(Device, AdbSocket.DefaultPort, lastRawLength, out var rawLength);
+            if (viaSocket is not null)
+            {
+                socketFailures = 0;
+                lastRawLength = rawLength;
+                CaptureTransport = "adb server socket";
+                return viaSocket;
+            }
+        }
         var bytes = RunBinary($"-s {Device} exec-out screencap", out _);
-        return bytes.Length < 16 ? null : Frame.FromRawScreencap(bytes);
+        var frame = bytes.Length < 16 ? null : Frame.FromRawScreencap(bytes);
+        if (frame is not null)
+        {
+            CaptureTransport = "adb.exe process";
+            // The process path works where the socket did not: after a few such captures stop trying it.
+            if (socketCaptureSupported && ++socketFailures >= 3)
+            {
+                socketCaptureSupported = false;
+                log.Warn("Direct ADB server captures are not working here; using one adb.exe process per capture (slower).");
+            }
+        }
+        return frame;
     }
 
     Frame? CapturePng()

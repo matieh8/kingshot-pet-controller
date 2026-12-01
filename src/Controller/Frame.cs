@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -14,17 +15,19 @@ public sealed class Frame
     public const int LogicalHeight = 960;
 
     readonly byte[] bgra;
+    readonly int origin; // index of the first pixel in bgra (a raw screencap keeps its header in front)
     public int Width { get; }
     public int Height { get; }
     public DateTime CapturedUtc { get; }
 
-    public Frame(int width, int height, byte[] bgra)
+    public Frame(int width, int height, byte[] bgra, int origin = 0)
     {
-        if (bgra.Length < width * height * 4)
+        if (origin < 0 || bgra.Length - origin < width * height * 4)
             throw new ArgumentException("Pixel buffer is smaller than width * height * 4.");
         Width = width;
         Height = height;
         this.bgra = bgra;
+        this.origin = origin;
         CapturedUtc = DateTime.UtcNow;
     }
 
@@ -59,11 +62,17 @@ public sealed class Frame
         }
     }
 
-    /// <summary>Builds a frame from Android's raw screencap output (RGBA_8888, 12 or 16 byte header).</summary>
-    public static Frame? FromRawScreencap(byte[] bytes)
+    /// <summary>
+    /// Builds a frame from Android's raw screencap output (RGBA_8888, 12 or 16 byte header). The frame
+    /// takes over <paramref name="bytes"/> and converts the pixels to BGRA in place, so a 2 MB frame
+    /// is not copied a second time; the caller must not use the buffer afterwards.
+    /// <paramref name="length"/> is the number of valid bytes when the buffer is larger than the data.
+    /// </summary>
+    public static Frame? FromRawScreencap(byte[] bytes, int length = -1)
     {
+        if (length < 0 || length > bytes.Length) length = bytes.Length;
         // MuMu sometimes prefixes a text warning; scan for a plausible header near the start.
-        var limit = Math.Min(bytes.Length - 16, 4096);
+        var limit = Math.Min(length - 16, 4096);
         for (var offset = 0; offset <= limit; offset++)
         {
             var width = BitConverter.ToInt32(bytes, offset);
@@ -74,18 +83,19 @@ public sealed class Frame
             var pixelBytes = (long)width * height * 4;
             foreach (var headerSize in new[] { 16, 12 })
             {
-                if (bytes.Length - offset - headerSize != pixelBytes)
+                if (length - offset - headerSize != pixelBytes)
                     continue;
-                var buffer = new byte[pixelBytes];
                 var start = offset + headerSize;
-                for (var i = 0; i < pixelBytes; i += 4)
+                // RGBA -> BGRA with opaque alpha, one 32-bit word per pixel.
+                var pixels = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan(start, (int)pixelBytes));
+                for (var i = 0; i < pixels.Length; i++)
                 {
-                    buffer[i] = bytes[start + i + 2];     // B
-                    buffer[i + 1] = bytes[start + i + 1]; // G
-                    buffer[i + 2] = bytes[start + i];     // R
-                    buffer[i + 3] = 255;
+                    var value = pixels[i];
+                    if (!BitConverter.IsLittleEndian) value = BinaryPrimitives.ReverseEndianness(value);
+                    value = 0xFF000000u | (value & 0x0000FF00u) | ((value & 0xFFu) << 16) | ((value >> 16) & 0xFFu);
+                    pixels[i] = BitConverter.IsLittleEndian ? value : BinaryPrimitives.ReverseEndianness(value);
                 }
-                return new Frame(width, height, buffer);
+                return new Frame(width, height, bytes, start);
             }
         }
         return null;
@@ -95,7 +105,7 @@ public sealed class Frame
     {
         var x = Math.Clamp((int)Math.Round(logicalX * Width / (double)LogicalWidth), 0, Width - 1);
         var y = Math.Clamp((int)Math.Round(logicalY * Height / (double)LogicalHeight), 0, Height - 1);
-        var index = (y * Width + x) * 4;
+        var index = origin + (y * Width + x) * 4;
         return (bgra[index + 2], bgra[index + 1], bgra[index]);
     }
 
@@ -105,15 +115,18 @@ public sealed class Frame
         return ColorMath.ToHsv(r, g, b);
     }
 
-    public Bitmap ToBitmap()
+    public Bitmap ToBitmap() => ToBitmap(new Rectangle(0, 0, Width, Height));
+
+    /// <summary>Copies one region (in real pixels, inside the frame) into a new bitmap.</summary>
+    Bitmap ToBitmap(Rectangle region)
     {
-        var bitmap = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
-        var data = bitmap.LockBits(new Rectangle(0, 0, Width, Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        var bitmap = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppArgb);
+        var data = bitmap.LockBits(new Rectangle(0, 0, region.Width, region.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
         try
         {
-            var rowBytes = Width * 4;
-            for (var y = 0; y < Height; y++)
-                Marshal.Copy(bgra, y * rowBytes, data.Scan0 + y * data.Stride, rowBytes);
+            var rowBytes = region.Width * 4;
+            for (var y = 0; y < region.Height; y++)
+                Marshal.Copy(bgra, origin + ((region.Y + y) * Width + region.X) * 4, data.Scan0 + y * data.Stride, rowBytes);
         }
         finally
         {
@@ -144,13 +157,22 @@ public sealed class Frame
         var source = new Rectangle((int)(logical.X * sx), (int)(logical.Y * sy), (int)Math.Ceiling(logical.Width * sx), (int)Math.Ceiling(logical.Height * sy));
         source.Intersect(new Rectangle(0, 0, Width, Height));
         var target = new Bitmap(Math.Max(1, source.Width * scale), Math.Max(1, source.Height * scale), PixelFormat.Format32bppArgb);
-        using var full = ToBitmap();
+        if (source.Width <= 0 || source.Height <= 0) return target;
+        // Only the region is turned into a bitmap, not the whole frame. The margin gives the bicubic
+        // filter the same neighbouring pixels it would see in the full image, so the result matches a
+        // crop of the whole frame to within one level of rounding per channel.
+        var padded = Rectangle.Inflate(source, CropMargin, CropMargin);
+        padded.Intersect(new Rectangle(0, 0, Width, Height));
+        using var region = ToBitmap(padded);
         using var graphics = Graphics.FromImage(target);
         graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
         graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-        graphics.DrawImage(full, new Rectangle(0, 0, target.Width, target.Height), source, GraphicsUnit.Pixel);
+        var inner = new Rectangle(source.X - padded.X, source.Y - padded.Y, source.Width, source.Height);
+        graphics.DrawImage(region, new Rectangle(0, 0, target.Width, target.Height), inner, GraphicsUnit.Pixel);
         return target;
     }
+
+    const int CropMargin = 4;
 
     /// <summary>Exact-ish comparison of one logical region (every 2nd pixel), for "did this tap change anything".</summary>
     public bool SameRegion(Frame other, int x0, int y0, int x1, int y1, int tolerance = 10)
