@@ -10,7 +10,7 @@ and input, structured output, and a UI that shows live progress.
 |---|---|
 | `src/Controller` | The automation (console exe `KingshotPetController.exe`). |
 | `src/Ui` | The WinForms front end (`KingshotPetControllerUi.exe`). |
-| `tests/Detection.Tests` | xunit tests that run the detector against real frames in `fixtures/`. |
+| `tests/Detection.Tests` | xunit tests: the detector against real frames in `fixtures/`, and the task scheduler on a fake clock. |
 | `fixtures/` | Saved emulator frames with known readings. Add one whenever detection misreads a screen. |
 | `publish.ps1` | Runs the tests, then builds both apps as single-file exes into `dist/`. |
 
@@ -89,6 +89,33 @@ Logs and diagnostic frames go to `%LocalAppData%\KingshotPetController\logs` and
 - **Log files** for every run, Telegram screenshots on errors, Telegram token passed through an
   environment variable instead of the command line.
 - **Single-file publish**, and a solution with three projects instead of one long file.
+
+## Tasks
+
+The controller runs a list of tasks on a scheduler. Pet refinement is one task; with no `--tasks`
+argument it is the only one, and the run behaves exactly as before.
+
+```powershell
+KingshotPetController.exe --tasks=pet,watchdog:600      # refine pets; check every 10 min that the game is still open
+KingshotPetController.exe --tasks=capture:5             # save a frame every 5 s while you play by hand
+```
+
+`--tasks` is a comma-separated list in priority order. `id:seconds` repeats the task that long after
+it finishes; a bare `id` runs it once. The run ends when no task is left.
+
+| Task | What it does |
+|---|---|
+| `pet` | Pet refinement in the selected mode. Expects the pet screen to be open. |
+| `watchdog` | Relaunches Kingshot if it is no longer in the foreground. |
+| `capture` | Saves the current screen to `%LocalAppData%\KingshotPetController\captures`. Taps nothing. |
+
+With one task, an error ends the run. With several, a failing task is reported (diagnostic frame,
+Telegram), retried, and dropped after three failures in a row; the other tasks carry on.
+
+**Adding a task:** implement `IGameTask` in `src/Controller/Tasks.cs` (capture and tap through the
+`Session` so Stop and Pause work), register it in `TaskRegistry`, and add fixture frames plus tests
+for its detector. Tasks do not yet navigate between screens; each new task has to find its own way
+from wherever the previous one left the game.
 
 ## Probe
 

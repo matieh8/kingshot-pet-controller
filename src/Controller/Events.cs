@@ -75,6 +75,11 @@ public sealed class Log : IDisposable
         Emit(new { t = "levels", levels = levels.Select(level => level.ToString()).ToArray(), percents, cap, msg = text }, text);
     }
 
+    /// <summary>Scheduler state for one task: started, done, finished, failed, dropped or waiting. <paramref name="nextInSeconds"/> is when it runs again.</summary>
+    public void TaskState(string id, string state, int? nextInSeconds = null, int? run = null)
+        => Emit(new { t = "task", id, state, nextInSeconds, run },
+            $"[task] {id} {state}" + (run is null ? "" : $" (run {run})") + (nextInSeconds is null ? "" : $", next in {nextInSeconds} s"));
+
     public void Finished(string message, bool success) => Emit(new { t = "finished", success, msg = message }, message);
 
     void Emit(object payload, string plain)

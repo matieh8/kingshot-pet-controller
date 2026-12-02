@@ -25,12 +25,28 @@ if (!options.Detect && !File.Exists(options.AdbPath))
     }
 }
 using var adb = new AdbClient(options.AdbPath, options.Device, log) { RestartMinutes = options.AdbRestartMinutes };
-var runner = new Runner(options, adb, log, diagnostics, telegram, ocr);
+var session = new Session(options, adb, log, diagnostics, telegram, ocr);
 
-log.Info($"Kingshot Pet Controller v2 starting: mode {options.Mode}, priority {options.TargetColor}, overall {options.OverallTargetColor}, pets {options.Pets}, OCR {(ocr is null ? "off" : "on")}, stone floor {options.MinStones}, max rate {(options.MaxRate > 0 ? options.MaxRate + "/h" : "unlimited")}.");
+List<IGameTask> tasks;
+List<(string Id, TimeSpan? Interval)> taskSpecs;
+try
+{
+    taskSpecs = Scheduler.ParseSpec(options.Tasks);
+    if (taskSpecs.Count == 0) throw new ArgumentException("--tasks is empty.");
+    tasks = taskSpecs.Select(spec => TaskRegistry.Create(spec.Id)).ToList();
+}
+catch (ArgumentException error)
+{
+    log.Error(error.Message);
+    log.Finished("Controller did not start: bad --tasks value.", false);
+    return 1;
+}
+var petTask = tasks.OfType<PetRefineTask>().FirstOrDefault();
+
+log.Info($"Kingshot Pet Controller v2 starting: tasks {options.Tasks}, mode {options.Mode}, priority {options.TargetColor}, overall {options.OverallTargetColor}, pets {options.Pets}, OCR {(ocr is null ? "off" : "on")}, stone floor {options.MinStones}, max rate {(options.MaxRate > 0 ? options.MaxRate + "/h" : "unlimited")}.");
 if (log.FilePath is not null) log.Info("Log file: " + log.FilePath);
 
-Console.CancelKeyPress += (_, e) => { e.Cancel = true; runner.RequestStop(); log.Info("Stop requested (Ctrl+C); finishing the current step."); };
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; session.RequestStop(); log.Info("Stop requested (Ctrl+C); finishing the current step."); };
 var stdin = new Thread(() =>
 {
     try
@@ -41,18 +57,18 @@ var stdin = new Thread(() =>
             var command = line.Trim().ToLowerInvariant();
             if (command == "stop")
             {
-                runner.RequestPause(false);
-                runner.RequestStop();
+                session.RequestPause(false);
+                session.RequestStop();
                 log.Info("Stop requested; finishing the current step.");
             }
             else if (command == "pause")
             {
-                runner.RequestPause(true);
+                session.RequestPause(true);
                 log.Info("Pause requested; pausing at the next safe point.");
             }
             else if (command == "resume")
             {
-                runner.RequestPause(false);
+                session.RequestPause(false);
             }
         }
     }
@@ -71,8 +87,8 @@ if (options.ParentPid > 0)
             try { if (!System.Diagnostics.Process.GetProcessById(options.ParentPid).HasExited) continue; }
             catch { }
             log.Warn("The UI process is gone; stopping after the current step.");
-            runner.RequestPause(false);
-            runner.RequestStop();
+            session.RequestPause(false);
+            session.RequestStop();
             Thread.Sleep(20000);
             log.Error("Stop did not complete in 20 s; exiting.");
             Environment.Exit(2);
@@ -120,8 +136,24 @@ try
         return 0;
     }
     adb.LaunchKingshot();
-    runner.Run();
-    log.Finished(runner.StoppedForStones ? "Controller stopped safely (out of stones or stone floor reached)." : "Controller finished.", !runner.StoppedForStones);
+    var scheduled = tasks.Select((task, index) => new ScheduledTask(task.Id, taskSpecs[index].Interval, () => task.Run(session)));
+    var scheduler = new Scheduler(scheduled, () => DateTime.UtcNow, session.Idle, log)
+    {
+        // One task failing must not take the others down: record it and carry on.
+        OnTaskError = (id, error) =>
+        {
+            var text = $"Kingshot task {id} failed: {error.GetType().Name}: {error.Message}";
+            if (session.LastFrame is { } last)
+            {
+                diagnostics.Save(last, "task-error-" + id);
+                telegram.SendPhoto(last, text);
+            }
+            else telegram.Send(text);
+        }
+    };
+    scheduler.Run();
+    var stoppedForStones = petTask?.StoppedForStones == true;
+    log.Finished(stoppedForStones ? "Controller stopped safely (out of stones or stone floor reached)." : "Controller finished.", !stoppedForStones);
     return 0;
 }
 catch (StopRequestedException)
@@ -133,7 +165,7 @@ catch (Exception error)
 {
     var message = $"{error.GetType().Name}: {error.Message}";
     log.Error(message);
-    var frame = runner.LastFrame;
+    var frame = session.LastFrame;
     if (frame is not null)
     {
         diagnostics.Save(frame, "error");

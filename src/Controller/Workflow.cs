@@ -1,23 +1,21 @@
 namespace Kingshot.Controller;
 
 /// <summary>
-/// The refinement workflow. Screen transitions are polled (capture until the expected state shows
-/// up, bounded by a timeout) instead of fixed sleeps, frames are reused between steps, and every
-/// step checks for a stop or pause request between taps.
+/// The pet refinement workflow, run by <see cref="PetRefineTask"/>. Screen transitions are polled
+/// (capture until the expected state shows up, bounded by a timeout) instead of fixed sleeps, frames
+/// are reused between steps, and every step checks for a stop or pause request between taps.
 /// </summary>
 public sealed class Runner
 {
     const int MaxAttemptsPerStat = 1000;
 
+    readonly Session session;
     readonly Options options;
-    readonly AdbClient adb;
     readonly Log log;
     readonly Diagnostics diagnostics;
     readonly Telegram telegram;
     readonly OcrReader? ocr;
     readonly Dictionary<string, int> attemptsByStat = new();
-    volatile bool stopRequested;
-    volatile bool pauseRequested;
     bool outOfStones;
     int progressBase;
     int progressTotal;
@@ -38,84 +36,28 @@ public sealed class Runner
     int currentTargetRow = -1;
     Level[]? lastLevels;
     double?[] lastPercents = new double?[6];
-    DateTime lastThumbnailUtc;
 
-    public Frame? LastFrame { get; private set; }
+    Frame? LastFrame => session.LastFrame;
     public bool StoppedForStones => outOfStones;
 
-    public Runner(Options options, AdbClient adb, Log log, Diagnostics diagnostics, Telegram telegram, OcrReader? ocr)
+    public Runner(Session session)
     {
-        this.options = options;
-        this.adb = adb;
-        this.log = log;
-        this.diagnostics = diagnostics;
-        this.telegram = telegram;
-        this.ocr = ocr;
+        this.session = session;
+        options = session.Options;
+        log = session.Log;
+        diagnostics = session.Diagnostics;
+        telegram = session.Telegram;
+        ocr = session.Ocr;
+        session.ThumbnailRenderer = frame => Thumbnail.Render(frame, currentTargetRow, lastLevels);
     }
 
-    public void RequestStop() => stopRequested = true;
-    public void RequestPause(bool pause) => pauseRequested = pause;
+    // ------------------------------------------------------------------ primitives (shared with every task through the session)
 
-    // ------------------------------------------------------------------ primitives
-
-    void CheckStop()
-    {
-        if (stopRequested) throw new StopRequestedException();
-    }
-
-    /// <summary>A point between game actions where pausing leaves the screen in a sane state.</summary>
-    void PausePoint()
-    {
-        CheckStop();
-        if (!pauseRequested) return;
-        log.Paused(true);
-        while (pauseRequested)
-        {
-            Thread.Sleep(200);
-            CheckStop();
-        }
-        log.Paused(false);
-    }
-
-    Frame Capture()
-    {
-        CheckStop();
-        LastFrame = adb.Capture();
-        MaybeEmitThumbnail(LastFrame);
-        return LastFrame;
-    }
-
-    void MaybeEmitThumbnail(Frame frame)
-    {
-        if (!options.Thumbnails || (DateTime.UtcNow - lastThumbnailUtc).TotalMilliseconds < 1000) return;
-        lastThumbnailUtc = DateTime.UtcNow;
-        try
-        {
-            var (base64, width, height) = Thumbnail.Render(frame, currentTargetRow, lastLevels);
-            log.Frame(base64, width, height);
-        }
-        catch { }
-    }
-
-    void Tap((int X, int Y) point)
-    {
-        CheckStop();
-        adb.Tap(point.X, point.Y);
-    }
-
-    /// <summary>Waits the minimum transition delay, then polls until the predicate holds or the timeout passes.</summary>
-    Frame? WaitFor(Func<Frame, bool> predicate, int timeoutMs, int intervalMs = 60)
-    {
-        Thread.Sleep(options.TransitionDelayMs);
-        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-        while (true)
-        {
-            var frame = Capture();
-            if (predicate(frame)) return frame;
-            if (DateTime.UtcNow > deadline) return null;
-            Thread.Sleep(intervalMs);
-        }
-    }
+    void CheckStop() => session.CheckStop();
+    void PausePoint() => session.PausePoint();
+    Frame Capture() => session.Capture();
+    void Tap((int X, int Y) point) => session.Tap(point);
+    Frame? WaitFor(Func<Frame, bool> predicate, int timeoutMs, int intervalMs = 60) => session.WaitFor(predicate, timeoutMs, intervalMs);
 
     /// <summary>Polls until two consecutive frames show the same stat panel (animations finished).</summary>
     Frame WaitForSettle(int maxMs, Frame? first = null)

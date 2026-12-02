@@ -31,8 +31,12 @@ public sealed class Options
     public Mode Mode { get; set; } = Mode.Priority;
     public string DataDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KingshotPetController");
 
+    /// <summary>Tasks to run, in priority order: "pet,watchdog:600" (id, optional repeat interval in seconds).</summary>
+    public string Tasks { get; set; } = "pet";
+
     public string LogDirectory => Path.Combine(DataDirectory, "logs");
     public string DiagnosticsDirectory => Path.Combine(DataDirectory, "diagnostics");
+    public string CapturesDirectory => Path.Combine(DataDirectory, "captures");
 
     public static Options Parse(string[] args)
     {
@@ -67,6 +71,7 @@ public sealed class Options
         options.OverallTargetColor = Stats.ParseLevel(Get("--overall-target-color", "Purple"), Level.Purple);
         options.Priority = Stats.ParsePriority(Get("--priority", "1,4,2,5,0,3"));
         options.DataDirectory = Get("--data-dir", options.DataDirectory);
+        options.Tasks = Get("--tasks", options.Tasks);
         options.Mode = Has("--promote") ? Mode.Promote
             : Has("--promote-three") ? Mode.PromoteThree
             : Has("--sequence") ? Mode.Sequence

@@ -298,6 +298,15 @@ public sealed class MainForm : Form
                 runPage.Append(category, color, Stamp(message));
                 break;
             }
+            case "task":
+            {
+                // "waiting" and "done" repeat on every cycle of a timed task; only state changes are worth a line.
+                var taskState = e.Str("state") ?? "";
+                if (taskState is "waiting" or "done") break;
+                var failed = taskState is "failed" or "dropped";
+                runPage.Append(failed ? "Warnings" : "All", failed ? Color.FromArgb(255, 180, 110) : Color.FromArgb(160, 172, 200), Stamp($"Task {e.Str("id")}: {taskState}"));
+                break;
+            }
             case "stone":
                 state.Taps++;
                 runPage.Append("Stones", Theme.Accent, Stamp(string.Format(T("Stone · {0}"), T(e.Str("action") ?? ""))));
